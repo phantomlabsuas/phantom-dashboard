@@ -22,7 +22,14 @@ if errorlevel 1 (
 )
 
 echo %* | findstr /i "github-only" >nul
-if not errorlevel 1 goto :start
+if not errorlevel 1 (
+    echo.
+    echo [GitHub-only mode] Starting dashboard — no Linear API key required.
+    echo Dashboard will be available at http://localhost:5000
+    echo Press Ctrl+C to stop.
+    echo.
+    goto :start
+)
 
 if not exist ".env" (
     echo WARNING: .env file not found. Copying .env.example as a starting point.
@@ -32,13 +39,13 @@ if not exist ".env" (
     exit /b 1
 )
 
-:start
-
 echo.
 echo Starting PhantomHawk Issues Dashboard...
 echo Dashboard will be available at http://localhost:5000
 echo Press Ctrl+C to stop.
 echo.
+
+:start
 
 python app.py %*
 
