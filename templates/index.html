@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomHawk — Issues Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d0d12;
+      --surface:   #13131c;
+      --border:    #1e1e2e;
+      --border2:   #2a2a3e;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --accent:    #6366f1;
+      --accent-dk: #4f46e5;
+      --cyan:      #22d3ee;
+      --violet:    #a78bfa;
+      --green:     #34d399;
+      --red:       #f87171;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 32px;
+      border-bottom: 1px solid var(--border);
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .header-left h1 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .header-left .subtitle {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .sync-badge {
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      border-radius: 6px;
+      padding: 5px 12px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* ── Main layout ── */
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 28px 32px;
+    }
+
+    /* ── Controls bar ── */
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 16px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s;
+      user-select: none;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-dk); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .dot.active  { background: var(--cyan);  animation: blink 1.6s ease-in-out infinite; }
+    .dot.ok      { background: var(--green); animation: none; }
+    .dot.error   { background: var(--red);   animation: none; }
+    @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:.3; } }
+
+    .countdown {
+      margin-left: auto;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    /* ── Stat cards ── */
+    .stat-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .stat-card .val {
+      font-size: 2rem;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+    .stat-card .lbl {
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-top: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .stat-card.c-total .val  { color: var(--text); }
+    .stat-card.c-open  .val  { color: var(--cyan); }
+    .stat-card.c-closed .val { color: var(--violet); }
+
+    /* ── Chart card ── */
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+    .chart-card h2 {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-bottom: 24px;
+    }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 32px;
+      align-items: center;
+    }
+    .chart-wrap {
+      position: relative;
+      height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .chart-center-label {
+      position: absolute;
+      text-align: center;
+      pointer-events: none;
+    }
+    .chart-center-label .num  { font-size: 1.8rem; font-weight: 700; }
+    .chart-center-label .sub  { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+
+    /* ── Legend table ── */
+    .legend-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .legend-table tr + tr td { border-top: 1px solid var(--border); }
+    .legend-table td { padding: 9px 4px; vertical-align: middle; }
+    .legend-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    .legend-name  { font-size: 0.82rem; text-transform: capitalize; }
+    .legend-count { font-size: 0.85rem; font-weight: 600; text-align: right; }
+    .legend-pct   { font-size: 0.72rem; color: var(--muted); text-align: right; padding-left: 8px; }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 0.82rem;
+      max-width: 340px;
+      line-height: 1.4;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.22s, transform 0.22s;
+      pointer-events: none;
+      z-index: 999;
+    }
+    .toast.show            { opacity: 1; transform: translateY(0); }
+    .toast.type-success    { border-color: var(--green); color: #6ee7b7; }
+    .toast.type-error      { border-color: var(--red);   color: #fca5a5; }
+
+    /* ── Health badge (in controls bar) ── */
+    .health-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid #92400e;
+      background: #1c1208;
+      color: #fbbf24;
+      transition: background 0.15s;
+      user-select: none;
+    }
+    .health-badge:hover { background: #261908; }
+    .health-badge.none  { border-color: var(--border2); background: var(--surface); color: var(--green); cursor: default; }
+    .health-badge .hb-count { font-weight: 700; }
+
+    /* ── Health drawer ── */
+    .drawer-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.5);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.25s;
+      z-index: 200;
+    }
+    .drawer-overlay.open { opacity: 1; pointer-events: all; }
+
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0;
+      width: min(420px, 100vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border2);
+      display: flex; flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.28s cubic-bezier(.4,0,.2,1);
+      z-index: 201;
+    }
+    .drawer.open { transform: translateX(0); }
+
+    .drawer-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .drawer-header h3 { font-size: 0.9rem; font-weight: 600; }
+    .drawer-close {
+      display: flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px;
+      border-radius: 6px;
+      border: none; background: transparent;
+      color: var(--muted); cursor: pointer; font-size: 1rem;
+      transition: background 0.12s;
+    }
+    .drawer-close:hover { background: var(--border); color: var(--text); }
+
+    .drawer-summary {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .hc-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.72rem; font-weight: 500;
+      cursor: pointer;
+      border: 1px solid transparent;
+      background: var(--bg);
+      color: var(--muted);
+      transition: all 0.12s;
+    }
+    .hc-pill .hc-n { font-weight: 700; color: var(--text); }
+    .hc-pill:hover, .hc-pill.active {
+      border-color: #fbbf24;
+      color: #fbbf24;
+    }
+    .hc-pill.active .hc-n { color: #fbbf24; }
+
+    .drawer-list {
+      overflow-y: auto;
+      flex: 1;
+      padding: 8px 0;
+    }
+    .drawer-empty {
+      text-align: center; padding: 48px 20px;
+      color: var(--muted); font-size: 0.82rem;
+    }
+
+    .issue-row {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.1s;
+    }
+    .issue-row:last-child { border-bottom: none; }
+    .issue-row:hover { background: rgba(255,255,255,0.03); }
+    .issue-row-top {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+      margin-bottom: 7px;
+    }
+    .issue-num { font-size: 0.7rem; color: var(--muted); flex-shrink: 0; margin-top: 1px; }
+    .issue-title {
+      font-size: 0.82rem; font-weight: 500;
+      flex: 1;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .issue-link {
+      font-size: 0.7rem; color: var(--accent); text-decoration: none; flex-shrink: 0;
+    }
+    .issue-link:hover { text-decoration: underline; }
+    .problem-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+    .problem-tag {
+      font-size: 0.68rem; padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(251,191,36,0.1);
+      color: #fbbf24;
+      border: 1px solid rgba(251,191,36,0.2);
+    }
+
+    /* ── Empty state ── */
+    .empty-state {
+      text-align: center;
+      padding: 60px 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .empty-state .icon { font-size: 2rem; margin-bottom: 12px; }
+
+    @media (max-width: 640px) {
+      main   { padding: 16px; }
+      header { padding: 14px 16px; }
+      .chart-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <h1>PhantomHawk — Issues Dashboard</h1>
+    <div class="subtitle">
+      org: {{ github_org }} &nbsp;·&nbsp; milestone: {{ github_milestone }} &nbsp;·&nbsp;
+      {% if github_only %}GitHub only{% else %}synced to Linear{% endif %}
+    </div>
+  </div>
+  <div class="sync-badge" id="syncBadge">Not synced yet</div>
+</header>
+
+<main>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn btn-primary" id="syncBtn" onclick="triggerSync()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+        <path d="M3 3v5h5"/>
+        <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+        <path d="M16 16h5v5"/>
+      </svg>
+      Sync Now
+    </button>
+    <div class="status-pill">
+      <div class="dot" id="statusDot"></div>
+      <span id="statusText">Ready</span>
+    </div>
+    <div class="countdown" id="countdown"></div>
+    <!-- Health badge — secondary, right-aligned -->
+    <div id="healthBadge" class="health-badge none" onclick="openDrawer()" style="margin-left:auto" title="View issues with missing fields">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <span id="healthBadgeText">Checking…</span>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stat-row">
+    <div class="stat-card c-total">
+      <div class="val" id="totalCount">—</div>
+      <div class="lbl">Total Issues</div>
+    </div>
+    <div class="stat-card c-open">
+      <div class="val" id="openCount">—</div>
+      <div class="lbl">Open</div>
+    </div>
+    <div class="stat-card c-closed">
+      <div class="val" id="closedCount">—</div>
+      <div class="lbl">Closed</div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div class="chart-card">
+    <h2>Issues by Status</h2>
+    <div id="chartContent">
+      <div class="empty-state">
+        <div class="icon">⟳</div>
+        <div>Waiting for first sync…</div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<!-- ── Health drawer ─────────────────────────────────────────────────────── -->
+<div class="drawer-overlay" id="drawerOverlay" onclick="closeDrawer()"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-header">
+    <h3>&#9888;&#65039; Issues needing attention</h3>
+    <button class="drawer-close" onclick="closeDrawer()" title="Close">&#x2715;</button>
+  </div>
+  <!-- per-problem filter pills -->
+  <div class="drawer-summary" id="drawerSummary"></div>
+  <!-- issue list -->
+  <div class="drawer-list" id="drawerList"></div>
+</div>
+
+<script>
+  // ── Constants ──────────────────────────────────────────────────────────────
+  const REFRESH_MS  = {{ refresh_interval }} * 60 * 1000;
+  const GITHUB_ONLY = {{ github_only | tojson }};
+  const PALETTE     = ['#6366f1','#22d3ee','#a78bfa','#34d399','#f87171','#fbbf24','#fb923c','#e879f9'];
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  let chart         = null;
+  let refreshTimer  = null;
+  let nextRefreshAt = null;
+  let countdownTimer = null;
+
+  // ── Toast ──────────────────────────────────────────────────────────────────
+  function showToast(msg, type = 'success') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `toast show type-${type}`;
+    setTimeout(() => el.classList.remove('show'), 4000);
+  }
+
+  // ── Status dot ────────────────────────────────────────────────────────────
+  function setStatus(dotClass, text) {
+    document.getElementById('statusDot').className = `dot ${dotClass}`;
+    document.getElementById('statusText').textContent = text;
+  }
+
+  // ── Countdown ─────────────────────────────────────────────────────────────
+  function startCountdown() {
+    nextRefreshAt = Date.now() + REFRESH_MS;
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      const remaining = Math.max(0, nextRefreshAt - Date.now());
+      const m = Math.floor(remaining / 60000);
+      const s = Math.floor((remaining % 60000) / 1000);
+      document.getElementById('countdown').textContent =
+        remaining > 0
+          ? `Auto-refresh in ${m}:${String(s).padStart(2, '0')}`
+          : 'Refreshing…';
+    }, 1000);
+  }
+
+  // ── Load data from API ─────────────────────────────────────────────────────
+  async function loadData() {
+    try {
+      const res = await fetch('/api/data');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      renderDashboard(data);
+    } catch (err) {
+      setStatus('error', 'Load failed');
+      showToast('Failed to load data: ' + err.message, 'error');
+    }
+  }
+
+  // ── Render ────────────────────────────────────────────────────────────────
+  function renderDashboard(data) {
+    const byStatus = data.by_status || {};
+    const byState  = data.by_state  || {};
+    const total    = data.total     || 0;
+    const lastSync = data.last_sync ? new Date(data.last_sync) : null;
+
+    // Stat cards (open / closed counts from raw GitHub state)
+    document.getElementById('totalCount').textContent  = total;
+    document.getElementById('openCount').textContent   = byState['open']   || 0;
+    document.getElementById('closedCount').textContent = byState['closed'] || 0;
+
+    // Sync badge
+    const badge = document.getElementById('syncBadge');
+    badge.textContent = lastSync
+      ? 'Synced ' + lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : 'Not synced yet';
+
+    // Replace empty state with chart grid (once)
+    const content = document.getElementById('chartContent');
+    if (!chart) {
+      content.innerHTML = `
+        <div class="chart-grid">
+          <div class="chart-wrap">
+            <canvas id="pieChart"></canvas>
+            <div class="chart-center-label">
+              <div class="num" id="chartCenterNum">${total}</div>
+              <div class="sub">issues</div>
+            </div>
+          </div>
+          <table class="legend-table" id="legendTable"></table>
+        </div>`;
+    }
+
+    const labels = Object.keys(byStatus).map(s => s.charAt(0).toUpperCase() + s.slice(1));
+    const values = Object.values(byStatus);
+    const colors = labels.map((_, i) => PALETTE[i % PALETTE.length]);
+
+    // Chart
+    if (chart) {
+      chart.data.labels                      = labels;
+      chart.data.datasets[0].data            = values;
+      chart.data.datasets[0].backgroundColor = colors;
+      chart.update();
+      document.getElementById('chartCenterNum').textContent = total;
+    } else {
+      const ctx = document.getElementById('pieChart').getContext('2d');
+      chart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor: colors,
+            borderWidth: 2,
+            borderColor: '#13131c',
+            hoverOffset: 5,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const pct = total > 0 ? ((ctx.raw / total) * 100).toFixed(1) : '0.0';
+                  return ` ${ctx.raw} issues (${pct}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // Legend
+    const table = document.getElementById('legendTable');
+    if (table) {
+      table.innerHTML = '';
+      labels.forEach((label, i) => {
+        const count = values[i];
+        const pct   = total > 0 ? ((count / total) * 100).toFixed(1) : '0.0';
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td><span class="legend-dot" style="background:${colors[i]}"></span><span class="legend-name">${label}</span></td>
+          <td class="legend-count">${count}</td>
+          <td class="legend-pct">${pct}%</td>`;
+        table.appendChild(row);
+      });
+    }
+
+    setStatus('ok', `${total} issues loaded`);
+  }
+
+  // ── Manual sync trigger ───────────────────────────────────────────────────
+  async function triggerSync() {
+    const btn = document.getElementById('syncBtn');
+    btn.disabled = true;
+    btn.textContent = 'Syncing…';
+    setStatus('active', 'Syncing…');
+
+    try {
+      const res  = await fetch('/api/sync', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        const msg = GITHUB_ONLY
+          ? `Sync complete — ${data.total} issues loaded`
+          : `Sync complete — ${data.created} created, ${data.updated} updated, ${data.skipped} unchanged`;
+        showToast(msg);
+        await loadData();
+        startCountdown();
+      } else {
+        showToast('Sync failed: ' + (data.error || 'unknown error'), 'error');
+        setStatus('error', 'Sync failed');
+      }
+    } catch (err) {
+      showToast('Request failed: ' + err.message, 'error');
+      setStatus('error', 'Connection error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+          <path d="M16 16h5v5"/>
+        </svg>
+        Sync Now`;
+    }
+  }
+
+  // ── Auto-refresh loop ─────────────────────────────────────────────────────
+  function scheduleNextRefresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => {
+      await loadData();
+      scheduleNextRefresh();
+    }, REFRESH_MS);
+  }
+
+  // ── Health drawer ─────────────────────────────────────────────────────────
+  let _healthData    = { broken_issues: [], health_counts: {}, health_labels: {} };
+  let _activeFilter  = null;   // currently selected problem key, or null = show all
+
+  const PROBLEM_COLORS = {
+    no_status:   '#f59e0b',
+    no_assignee: '#f87171',
+    no_labels:   '#a78bfa',
+    empty_body:  '#64748b',
+  };
+
+  function updateHealthBadge(broken) {
+    const badge = document.getElementById('healthBadge');
+    const text  = document.getElementById('healthBadgeText');
+    const total = broken.length;
+    if (total === 0) {
+      badge.className = 'health-badge none';
+      text.textContent = 'All fields complete';
+    } else {
+      badge.className = 'health-badge';
+      text.innerHTML = `<span class="hb-count">${total}</span> need${total === 1 ? 's' : ''} attention`;
+    }
+  }
+
+  function renderDrawer() {
+    const { broken_issues, health_counts, health_labels } = _healthData;
+
+    // Summary pills
+    const summaryEl = document.getElementById('drawerSummary');
+    summaryEl.innerHTML = '';
+    // "All" pill
+    const allPill = document.createElement('span');
+    allPill.className = 'hc-pill' + (_activeFilter === null ? ' active' : '');
+    allPill.innerHTML = `All <span class="hc-n">${broken_issues.length}</span>`;
+    allPill.onclick = () => { _activeFilter = null; renderDrawer(); };
+    summaryEl.appendChild(allPill);
+
+    Object.entries(health_labels).forEach(([key, label]) => {
+      const count = health_counts[key] || 0;
+      if (count === 0) return;
+      const pill = document.createElement('span');
+      pill.className = 'hc-pill' + (_activeFilter === key ? ' active' : '');
+      pill.style.setProperty('--hc-color', PROBLEM_COLORS[key] || '#fbbf24');
+      pill.innerHTML = `${label} <span class="hc-n">${count}</span>`;
+      pill.onclick = () => { _activeFilter = _activeFilter === key ? null : key; renderDrawer(); };
+      summaryEl.appendChild(pill);
+    });
+
+    // Issue list
+    const listEl = document.getElementById('drawerList');
+    listEl.innerHTML = '';
+
+    const visible = _activeFilter
+      ? broken_issues.filter(i => i.problems.includes(_activeFilter))
+      : broken_issues;
+
+    if (visible.length === 0) {
+      listEl.innerHTML = '<div class="drawer-empty">No issues match this filter.</div>';
+      return;
+    }
+
+    visible.forEach(issue => {
+      const row = document.createElement('div');
+      row.className = 'issue-row';
+      const tags = issue.problems
+        .filter(p => !_activeFilter || p === _activeFilter)
+        .map(p => `<span class="problem-tag">${health_labels[p] || p}</span>`)
+        .join('');
+      row.innerHTML = `
+        <div class="issue-row-top">
+          <span class="issue-num">#${issue.number}</span>
+          <span class="issue-title" title="${issue.title.replace(/"/g,'&quot;')}">${issue.title}</span>
+          <a class="issue-link" href="${issue.url}" target="_blank" rel="noopener">View ↗</a>
+        </div>
+        <div class="problem-tags">${tags}</div>`;
+      listEl.appendChild(row);
+    });
+  }
+
+  function openDrawer() {
+    if (_healthData.broken_issues.length === 0) return;
+    document.getElementById('drawerOverlay').classList.add('open');
+    document.getElementById('drawer').classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeDrawer() {
+    document.getElementById('drawerOverlay').classList.remove('open');
+    document.getElementById('drawer').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
+  // ── Hook health data into renderDashboard ─────────────────────────────────
+  const _origRender = renderDashboard;
+  // Extend renderDashboard to also update health state
+  renderDashboard = function(data) {
+    _origRender(data);
+    _healthData = {
+      broken_issues: data.broken_issues  || [],
+      health_counts: data.health_counts  || {},
+      health_labels: data.health_labels  || {},
+    };
+    updateHealthBadge(_healthData.broken_issues);
+    renderDrawer();
+  };
+
+  // ── Boot ──────────────────────────────────────────────────────────────────
+  loadData();
+  startCountdown();
+  scheduleNextRefresh();
+</script>
+
+</body>
+</html>

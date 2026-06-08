@@ -1,1 +1,1 @@
-# phantom-dashboard
+# IssuesDashboard
